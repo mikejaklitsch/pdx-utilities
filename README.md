@@ -1,5 +1,9 @@
 # pdx-utilities
 
+> Part of **[pdx-toolkit](https://github.com/mikejaklitsch/pdx-toolkit)**, developer tooling and AI-agent integration for *Europa Universalis V* modding.
+>
+> **In plain English:** the comment- and string-aware parser, Windows/WSL path handling, and encoding-safe file I/O shared by every tool.
+
 Shared utilities for PDX modding tools (pdx-nav, pdx-gui, pdx-format,
 pdx-lint, pdx-audit, pdx-maint).
 
