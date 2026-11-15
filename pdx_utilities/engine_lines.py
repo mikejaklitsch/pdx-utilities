@@ -7,8 +7,8 @@ these bodies as comment-stripped text for $param$ expansion. Every other
 folder's rows line up with the file as it is.
 
 engine_line_map() turns those dump line numbers back into file lines;
-read_dump() reads the dump itself, and dump_path() writes a file path the way
-the dump does.
+iter_dump() reads the dump row by row (read_dump() groups it by file line),
+and dump_path() writes a file path the way the dump does.
 """
 import csv
 import re
@@ -37,20 +37,55 @@ def _number(text):
         return 0.0
 
 
-def read_dump(path):
-    """A profiler dump (semicolon CSV, first column `kind @ path:line`) as
-    {(path, dump line): [(kind, calls, self seconds, total seconds)]}. A line
-    holding several conditions has a row for each."""
-    rows = {}
+COL_LOCATION = "File Location"
+
+
+class DumpRow:
+    """One row of a profiler dump. path and line are strings as the dump
+    writes them (line is "?" when the location has no line); kind and path
+    are empty when the location has no ` @ `."""
+    __slots__ = ("kind", "path", "line", "calls", "self_time", "total_time",
+                 "max_time", "bottleneck")
+
+    def __init__(self, r, location):
+        kind, sep, where = location.partition(" @ ")
+        rel, _, line = where.rpartition(":")
+        if not rel:
+            rel, line = where, "?"
+        self.kind = kind.strip() if sep else ""
+        self.path = rel.replace("\\", "/") if sep else ""
+        self.line = line if sep else ""
+        self.calls = int(_number(r.get("Call Count")))
+        self.self_time = _number(r.get("Self Time"))
+        self.total_time = _number(r.get("Total Time"))
+        self.max_time = _number(r.get("Max Time"))
+        self.bottleneck = _number(r.get("Bottleneck Time"))
+
+
+def iter_dump(path):
+    """Every row of a profiler dump (semicolon CSV, first column
+    `kind @ path:line`) with a non-empty location, as DumpRow. Raises
+    ValueError when the file has no such header."""
     with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
-        for r in csv.DictReader(f, delimiter=";"):
-            kind, _, where = (r.get("File Location") or "").partition(" @ ")
-            rel, _, line = where.rpartition(":")
-            if not rel or not line.isdigit():
-                continue
-            rows.setdefault((rel.replace("\\", "/"), int(line)), []).append(
-                (kind.strip(), int(_number(r.get("Call Count"))),
-                 _number(r.get("Self Time")), _number(r.get("Total Time"))))
+        reader = csv.DictReader(f, delimiter=";")
+        if not reader.fieldnames or COL_LOCATION not in reader.fieldnames:
+            raise ValueError(
+                "not a profiling dump: expected a ';'-delimited header with a "
+                f"'{COL_LOCATION}' column")
+        for r in reader:
+            location = (r.get(COL_LOCATION) or "").strip()
+            if location:
+                yield DumpRow(r, location)
+
+
+def read_dump(path):
+    """A profiler dump as {(path, dump line): [(kind, calls, self seconds,
+    total seconds)]}. A line holding several conditions has a row for each."""
+    rows = {}
+    for r in iter_dump(path):
+        if r.path and r.line.isdigit():
+            rows.setdefault((r.path, int(r.line)), []).append(
+                (r.kind, r.calls, r.self_time, r.total_time))
     return rows
 
 
