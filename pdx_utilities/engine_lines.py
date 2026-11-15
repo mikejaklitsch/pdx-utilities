@@ -8,7 +8,8 @@ folder's rows line up with the file as it is.
 
 engine_line_map() turns those dump line numbers back into file lines;
 iter_dump() reads the dump row by row (read_dump() groups it by file line),
-and dump_path() writes a file path the way the dump does.
+and dump_path() writes a file path the way the dump does. dumps.py finds
+the dump files.
 """
 import csv
 import re
@@ -80,12 +81,14 @@ def iter_dump(path):
 
 def read_dump(path):
     """A profiler dump as {(path, dump line): [(kind, calls, self seconds,
-    total seconds)]}. A line holding several conditions has a row for each."""
+    total seconds, max seconds, bottleneck seconds)]}. Max is the slowest
+    single call. A line holding several conditions has a row for each."""
     rows = {}
     for r in iter_dump(path):
         if r.path and r.line.isdigit():
             rows.setdefault((r.path, int(r.line)), []).append(
-                (r.kind, r.calls, r.self_time, r.total_time))
+                (r.kind, r.calls, r.self_time, r.total_time, r.max_time,
+                 r.bottleneck))
     return rows
 
 
