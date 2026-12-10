@@ -5,6 +5,10 @@ data is dumped from the console (pdx-profiling keeps earlier runs beside it
 as profiling_roots.N.csv). resolve_dump() turns a command-line argument into
 a dump file: a path, a name in the logs folder, or nothing for the newest
 dump. engine_lines.iter_dump() reads the file.
+
+thread_class() tells from a row's Bottleneck Time and Total Time whether it
+ran serially on the main thread (blocking) or on worker threads (parallel).
+pdx-profiling and pdx-nav both rank by that class.
 """
 import json
 import os
@@ -17,6 +21,41 @@ CONFIG_PATHS = (Path.home() / ".config" / "pdx-logs.json",
                 Path.home() / ".config" / "pdx-profiling.json")
 # The file the game overwrites on every dump.
 LIVE_DUMP = "profiling_roots.csv"
+
+
+# Blocking time
+#
+# Total Time adds the time of all threads. Bottleneck Time is the part of it
+# that held up the game. Both include callees. In the measured dumps,
+# Bottleneck / Total is near 1 for a row that ran serially on the main thread
+# and 0.05 to 0.3 for a row that worker threads shared. The dump rounds times
+# to whole milliseconds, so the share of a small row is a range, not a point.
+DUMP_ROUNDING = 0.0005
+# A share range at or above SERIAL_SHARE is serial. Effects run from the
+# console read 0.52 while single-threaded, so the line sits below that.
+SERIAL_SHARE = 0.45
+# A share range at or below PARALLEL_SHARE is parallel.
+PARALLEL_SHARE = 0.35
+# Effect blocks always run on one thread. A row of these kinds with an
+# unclear share counts as blocking. A clear parallel share still wins: the
+# AI evaluates some effects on worker threads.
+EFFECT_KINDS = frozenset(("effect", "event (immediate)", "event (option)",
+                          "event (after)", "on_actions (effect)"))
+BLOCKING, PARALLEL, UNCERTAIN = "blocking", "parallel", "uncertain"
+
+
+def thread_class(kind, bottleneck, total):
+    """BLOCKING, PARALLEL or UNCERTAIN for one dump row. The class holds for
+    the row's self time and for its total time: callees run on the thread
+    of the row that called them."""
+    low = max(0.0, bottleneck - DUMP_ROUNDING) / (total + DUMP_ROUNDING)
+    high = ((bottleneck + DUMP_ROUNDING) / (total - DUMP_ROUNDING)
+            if total > DUMP_ROUNDING else float("inf"))
+    if low >= SERIAL_SHARE:
+        return BLOCKING
+    if high <= PARALLEL_SHARE:
+        return PARALLEL
+    return BLOCKING if kind in EFFECT_KINDS else UNCERTAIN
 
 
 class DumpNotFound(LookupError):

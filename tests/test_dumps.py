@@ -65,3 +65,14 @@ def test_read_dump_columns(tmp_path):
     p = tmp_path / "d.csv"
     p.write_text(HEADER + "\neffect @ common/x.txt:3;0,25;10;0,125;0;0,5;2;0;0\n")
     assert read_dump(p) == {("common/x.txt", 3): [("effect", 10, 0.5, 2.0, 0.125, 0.25)]}
+
+
+def test_thread_class():
+    # Serial rows read near 1; rows worker threads shared read 0.05 to 0.3.
+    assert dumps.thread_class("trigger", 0.98, 1.0) == dumps.BLOCKING
+    assert dumps.thread_class("script_value", 0.1, 1.0) == dumps.PARALLEL
+    # A small row's share is a range: unclear, unless it is an effect.
+    assert dumps.thread_class("trigger", 0.001, 0.002) == dumps.UNCERTAIN
+    assert dumps.thread_class("effect", 0.001, 0.002) == dumps.BLOCKING
+    # A clear parallel share wins over the effect kind.
+    assert dumps.thread_class("effect", 0.1, 1.0) == dumps.PARALLEL
